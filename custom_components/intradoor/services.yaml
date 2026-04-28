@@ -1,0 +1,24 @@
+open_door:
+  name: Open door
+  description: >-
+    Open the door for the most recent doorbell ring on this account. Must
+    be called within ~60 s of a ring (the LOGIN_TO_CALL routing expires
+    server-side after that).
+  fields:
+    entry_id:
+      name: Account
+      description: >-
+        Config entry ID. Optional when only one Intratone account is
+        configured.
+      required: false
+      example: 0123456789abcdef0123456789abcdef
+      selector:
+        text:
+    code:
+      name: Open code
+      description: >-
+        Override the open-door code from the FCM push (default '*').
+      required: false
+      example: "*"
+      selector:
+        text:

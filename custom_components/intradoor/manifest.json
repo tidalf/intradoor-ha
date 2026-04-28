@@ -1,0 +1,14 @@
+{
+  "domain": "intradoor",
+  "name": "Intradoor",
+  "version": "0.1.0",
+  "documentation": "https://github.com/cyrilleclerc/intradoor-ha",
+  "issue_tracker": "https://github.com/cyrilleclerc/intradoor-ha/issues",
+  "codeowners": ["@cyrilleclerc"],
+  "config_flow": true,
+  "iot_class": "cloud_push",
+  "integration_type": "device",
+  "requirements": ["firebase-messaging>=0.4.0"],
+  "dependencies": [],
+  "loggers": ["intradoor", "firebase_messaging"]
+}

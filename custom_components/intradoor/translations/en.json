@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Intratone account",
+        "description": "Enter the phone number registered on your Intratone intercom. An SMS will be sent to confirm.",
+        "data": {
+          "phone": "Phone number",
+          "indicatif": "Country code"
+        }
+      },
+      "sms": {
+        "title": "SMS verification",
+        "description": "Enter the 4-digit code received by SMS.",
+        "data": {
+          "code": "SMS code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate Intratone",
+        "description": "Your session expired. Confirm to refresh."
+      }
+    },
+    "error": {
+      "fcm_failed": "Could not register with Firebase Cloud Messaging.",
+      "sms_failed": "Could not request the SMS code (server returned an error).",
+      "invalid_sms_code": "Wrong SMS code.",
+      "auth_failed": "Authentication failed."
+    },
+    "abort": {
+      "already_configured": "This phone number is already configured.",
+      "reauth_successful": "Reauthentication succeeded."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Intratone options",
+        "data": {
+          "auto_open_default": "Auto-open by default",
+          "ring_pulse_seconds": "Ringing sensor pulse (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ringing": {
+        "name": "Ringing"
+      }
+    },
+    "switch": {
+      "auto_open": {
+        "name": "Auto open"
+      }
+    },
+    "button": {
+      "open_door": {
+        "name": "Open door"
+      }
+    }
+  },
+  "services": {
+    "open_door": {
+      "name": "Open door",
+      "description": "Open the door for the most recent doorbell ring on this account.",
+      "fields": {
+        "entry_id": {
+          "name": "Account",
+          "description": "Config entry ID. Optional when only one Intratone account is configured."
+        },
+        "code": {
+          "name": "Open code",
+          "description": "Override the open-door code (default '*')."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Compte Intratone",
+        "description": "Entrez le numéro de téléphone enregistré sur votre interphone Intratone. Un SMS sera envoyé pour vérification.",
+        "data": {
+          "phone": "Numéro de téléphone",
+          "indicatif": "Indicatif pays"
+        }
+      },
+      "sms": {
+        "title": "Vérification SMS",
+        "description": "Entrez le code à 4 chiffres reçu par SMS.",
+        "data": {
+          "code": "Code SMS"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Ré-authentifier Intratone",
+        "description": "Votre session a expiré. Confirmez pour la renouveler."
+      }
+    },
+    "error": {
+      "fcm_failed": "Impossible de s'enregistrer auprès de Firebase Cloud Messaging.",
+      "sms_failed": "Impossible de demander le code SMS (erreur serveur).",
+      "invalid_sms_code": "Mauvais code SMS.",
+      "auth_failed": "Échec de l'authentification."
+    },
+    "abort": {
+      "already_configured": "Ce numéro est déjà configuré.",
+      "reauth_successful": "Ré-authentification réussie."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options Intratone",
+        "data": {
+          "auto_open_default": "Ouverture automatique par défaut",
+          "ring_pulse_seconds": "Durée d'impulsion du capteur de sonnerie (s)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "ringing": {
+        "name": "Sonnerie"
+      }
+    },
+    "switch": {
+      "auto_open": {
+        "name": "Ouverture auto"
+      }
+    },
+    "button": {
+      "open_door": {
+        "name": "Ouvrir la porte"
+      }
+    }
+  },
+  "services": {
+    "open_door": {
+      "name": "Ouvrir la porte",
+      "description": "Ouvre la porte pour la dernière sonnerie reçue.",
+      "fields": {
+        "entry_id": {
+          "name": "Compte",
+          "description": "ID du config entry. Optionnel s'il n'y a qu'un seul compte Intratone."
+        },
+        "code": {
+          "name": "Code d'ouverture",
+          "description": "Code d'ouverture (par défaut '*')."
+        }
+      }
+    }
+  }
+}
