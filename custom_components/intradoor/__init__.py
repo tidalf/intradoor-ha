@@ -12,15 +12,16 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 
-from .const import ATTR_CODE, DOMAIN, SERVICE_OPEN_DOOR
+from .const import ATTR_CODE, DOMAIN, SERVICE_OPEN_DOOR, SERVICE_SIMULATE_RING
 from .coordinator import IntratoneCoordinator
 
 LOG = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
-    Platform.SWITCH,
     Platform.BUTTON,
+    Platform.SENSOR,
+    Platform.SWITCH,
 ]
 
 OPEN_DOOR_SERVICE_SCHEMA = vol.Schema(
@@ -29,6 +30,34 @@ OPEN_DOOR_SERVICE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_CODE): str,
     }
 )
+
+SIMULATE_RING_SERVICE_SCHEMA = vol.Schema(
+    {
+        vol.Optional("entry_id"): str,
+        vol.Optional("sip_user", default="SIM"): str,
+        vol.Optional("sip_host", default="0.0.0.0"): str,
+        vol.Optional("codes", default="*"): str,
+        vol.Optional("nbcodes", default=1): vol.All(int, vol.Range(min=1, max=10)),
+        vol.Optional("door_number", default="0"): str,
+    }
+)
+
+
+def _resolve_coordinator(
+    hass: HomeAssistant, entry_id: str | None
+) -> IntratoneCoordinator:
+    """Pick the right coordinator for a service call (entry_id or singleton)."""
+    coords: dict[str, IntratoneCoordinator] = hass.data.get(DOMAIN, {})
+    if entry_id:
+        coord = coords.get(entry_id)
+        if coord is None:
+            raise HomeAssistantError(f"Unknown entry_id: {entry_id}")
+        return coord
+    if len(coords) == 1:
+        return next(iter(coords.values()))
+    raise HomeAssistantError(
+        "Multiple Intradoor accounts configured; pass entry_id to the service"
+    )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -54,25 +83,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     if not hass.services.has_service(DOMAIN, SERVICE_OPEN_DOOR):
         async def _open_door(call: ServiceCall) -> None:
-            entry_id = call.data.get("entry_id")
-            code = call.data.get(ATTR_CODE)
-            coords: dict[str, IntratoneCoordinator] = hass.data.get(DOMAIN, {})
-            if entry_id:
-                coord = coords.get(entry_id)
-                if coord is None:
-                    raise HomeAssistantError(f"Unknown entry_id: {entry_id}")
-                await coord.async_open_door(code)
-                return
-            # No entry_id given: if there is exactly one, use it.
-            if len(coords) == 1:
-                await next(iter(coords.values())).async_open_door(code)
-                return
-            raise HomeAssistantError(
-                "Multiple Intratone accounts configured; pass entry_id to open_door"
-            )
+            coord = _resolve_coordinator(hass, call.data.get("entry_id"))
+            await coord.async_open_door(call.data.get(ATTR_CODE))
 
         hass.services.async_register(
             DOMAIN, SERVICE_OPEN_DOOR, _open_door, schema=OPEN_DOOR_SERVICE_SCHEMA
+        )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_SIMULATE_RING):
+        async def _simulate_ring(call: ServiceCall) -> None:
+            coord = _resolve_coordinator(hass, call.data.get("entry_id"))
+            await coord.async_simulate_ring(
+                sip_user=call.data["sip_user"],
+                sip_host=call.data["sip_host"],
+                codes=call.data["codes"],
+                nbcodes=call.data["nbcodes"],
+                door_number=call.data["door_number"],
+            )
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_SIMULATE_RING,
+            _simulate_ring,
+            schema=SIMULATE_RING_SERVICE_SCHEMA,
         )
 
     return True
@@ -92,9 +125,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if coordinator is not None:
         await coordinator.async_stop()
 
-    # Remove the service if this was the last entry.
+    # Remove the services if this was the last entry.
     if not hass.data.get(DOMAIN):
         hass.services.async_remove(DOMAIN, SERVICE_OPEN_DOOR)
+        hass.services.async_remove(DOMAIN, SERVICE_SIMULATE_RING)
         hass.data.pop(DOMAIN, None)
 
     return unloaded

@@ -10,6 +10,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -21,6 +22,7 @@ from .const import (
     CONF_RING_PULSE_SECONDS,
     DEFAULT_RING_PULSE_SECONDS,
     DOMAIN,
+    SIGNAL_FCM_STATE,
     SIGNAL_RING,
 )
 from .coordinator import IntratoneCoordinator
@@ -34,7 +36,12 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: IntratoneCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([IntratoneRingingBinarySensor(coordinator, entry)])
+    async_add_entities(
+        [
+            IntratoneRingingBinarySensor(coordinator, entry),
+            IntradoorFcmConnectedSensor(coordinator, entry),
+        ]
+    )
 
 
 class IntratoneRingingBinarySensor(BinarySensorEntity):
@@ -101,4 +108,45 @@ class IntratoneRingingBinarySensor(BinarySensorEntity):
     def _end_pulse(self, _now) -> None:
         self._attr_is_on = False
         self._cancel_pulse_end = None
+        self.async_write_ha_state()
+
+
+class IntradoorFcmConnectedSensor(BinarySensorEntity):
+    """Mirrors the FCM listener connection state for diagnostics."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_should_poll = False
+    _attr_name = "FCM connected"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: IntratoneCoordinator, entry: ConfigEntry
+    ) -> None:
+        self._coordinator = coordinator
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_fcm_connected"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, coordinator.server_device_id or entry.entry_id)},
+        }
+        self._attr_is_on = coordinator.fcm_connected
+        self._cancel_signal: CALLBACK_TYPE | None = None
+
+    async def async_added_to_hass(self) -> None:
+        self._cancel_signal = async_dispatcher_connect(
+            self.hass,
+            SIGNAL_FCM_STATE.format(entry_id=self._entry.entry_id),
+            self._handle_state,
+        )
+        # Sync to current state in case we missed a dispatch before added.
+        self._attr_is_on = self._coordinator.fcm_connected
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._cancel_signal is not None:
+            self._cancel_signal()
+            self._cancel_signal = None
+
+    @callback
+    def _handle_state(self, connected: bool) -> None:
+        self._attr_is_on = connected
         self.async_write_ha_state()

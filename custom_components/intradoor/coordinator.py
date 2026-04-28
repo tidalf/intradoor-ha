@@ -11,7 +11,9 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -27,22 +29,29 @@ from ._lib import (
     IntratoneError,
     listen_forever,
     open_door,
+    place_voice_call,
 )
 from .const import (
     CONF_FINGERPRINT,
     CONF_INDICATIF,
     CONF_PHONE,
+    CONF_VOICE_MODE_ENABLED,
+    CONF_VOICE_RECORD_SECONDS,
+    DEFAULT_VOICE_RECORD_SECONDS,
     DOMAIN,
     EVENT_RING,
+    EVENT_VOICE_RECORDED,
     FCM_BACKOFF_INITIAL,
     FCM_BACKOFF_MAX,
     RING_BUTTON_WINDOW_SECONDS,
+    SIGNAL_FCM_STATE,
     SIGNAL_RING,
     STORAGE_KEY_FMT,
     STORAGE_VERSION,
     STORE_FCM_CREDS,
     STORE_JWT,
     STORE_SERVER_DEVICE_ID,
+    VOICE_RECORDINGS_DIR,
 )
 
 LOG = logging.getLogger(__name__)
@@ -119,17 +128,54 @@ class IntratoneCoordinator:
 
     # --- public actions ---------------------------------------------------
 
-    async def async_open_door(self, code: str | None = None) -> None:
+    async def async_simulate_ring(
+        self,
+        *,
+        sip_user: str = "SIM",
+        sip_host: str = "0.0.0.0",
+        codes: str = "*",
+        nbcodes: int = 1,
+        door_number: str = "0",
+    ) -> None:
+        """Inject a synthetic ring into the pipeline (for testing automations).
+
+        Fires the same dispatcher signal and HA event as a real FCM push but
+        carries `raw["simulated"] = True` so downstream paths (notably the
+        voice challenge) can opt out.
+        """
+        fake = IncomingRing(
+            call_id=f"sim-{uuid4().hex[:8]}",
+            sip_user=sip_user,
+            sip_host=sip_host,
+            door_number=door_number,
+            codes=codes,
+            nbcodes=nbcodes,
+            sip_login="",
+            sip_pass="",
+            raw={"simulated": True},
+        )
+        LOG.info("simulated ring → %s", fake.call_id)
+        await self._on_ring(fake)
+
+    async def async_open_door(
+        self,
+        code: str | None = None,
+        *,
+        ring: IncomingRing | None = None,
+    ) -> None:
         """Send the SIP MESSAGE that unlocks the door.
 
-        Uses the most recent ring's SIP target. Raises HomeAssistantError
-        when no recent ring exists (PABX has rotated LOGIN_TO_CALL).
+        Uses the supplied ring (when called from voice mode after the call
+        finishes) or falls back to `self.last_ring` (button / service).
+        Raises HomeAssistantError when no recent ring exists (PABX has
+        rotated LOGIN_TO_CALL).
         """
-        if self.last_ring is None or not self.ring_window_open():
-            raise HomeAssistantError(
-                "no recent doorbell ring; LOGIN_TO_CALL has expired server-side"
-            )
-        ring = self.last_ring
+        if ring is None:
+            if self.last_ring is None or not self.ring_window_open():
+                raise HomeAssistantError(
+                    "no recent doorbell ring; LOGIN_TO_CALL has expired server-side"
+                )
+            ring = self.last_ring
         chosen = code or ring.first_code or "*"
         success, line = await self.hass.async_add_executor_job(
             open_door, ring.sip_user, ring.sip_host, chosen
@@ -178,19 +224,28 @@ class IntratoneCoordinator:
 
     # --- FCM listener supervisor -----------------------------------------
 
+    async def _set_fcm_state(self, connected: bool) -> None:
+        if self.fcm_connected == connected:
+            return
+        self.fcm_connected = connected
+        async_dispatcher_send(
+            self.hass,
+            SIGNAL_FCM_STATE.format(entry_id=self.entry.entry_id),
+            connected,
+        )
+
     async def _run_listener(self) -> None:
         backoff = FCM_BACKOFF_INITIAL
         creds = self._stored.get(STORE_FCM_CREDS)
         assert self._stop_event is not None
         while not self._stop_event.is_set():
-            self.fcm_connected = False
             try:
-                self.fcm_connected = True
                 await listen_forever(
                     on_ring=self._on_ring,
                     credentials=creds,
                     credentials_updated=self._on_creds_update,
                     stop_event=self._stop_event,
+                    on_state_change=self._set_fcm_state,
                 )
                 # Normal exit (stop_event was set).
                 return
@@ -200,7 +255,7 @@ class IntratoneCoordinator:
                 LOG.exception(
                     "FCM listener crashed; reconnect in %ss", backoff
                 )
-                self.fcm_connected = False
+                await self._set_fcm_state(False)
                 try:
                     await asyncio.wait_for(self._stop_event.wait(), timeout=backoff)
                     return  # stop requested while waiting
@@ -238,11 +293,81 @@ class IntratoneCoordinator:
         # Best-effort backend ack (never blocks auto-open).
         await self.async_inform_call_picked_up(ring.call_id)
 
+        # Voice mode wins over auto-open when both are configured. Skip for
+        # simulated rings since their sip_host is fake.
+        if self._voice_mode_enabled() and not ring.raw.get("simulated"):
+            self.entry.async_create_background_task(
+                self.hass,
+                self._run_voice_mode(ring),
+                f"{DOMAIN}_voice_{ring.call_id}",
+            )
+            return
+
         if self.auto_open:
             try:
-                await self.async_open_door()
+                await self.async_open_door(ring=ring)
             except HomeAssistantError as err:
                 LOG.warning("auto-open failed: %s", err)
+
+    def _voice_mode_enabled(self) -> bool:
+        return bool(self.entry.options.get(CONF_VOICE_MODE_ENABLED, False))
+
+    def _voice_record_seconds(self) -> int:
+        return int(
+            self.entry.options.get(
+                CONF_VOICE_RECORD_SECONDS, DEFAULT_VOICE_RECORD_SECONDS
+            )
+        )
+
+    async def _run_voice_mode(self, ring: IncomingRing) -> None:
+        """Voice mode pipeline: SIP audio call (beep + record) → save WAV →
+        fire event → open door.
+
+        Audio capture is best-effort: if the SIP call fails (timeout, codec
+        mismatch, …), we log a warning and still open the door so the user
+        isn't locked out.
+        """
+        record_seconds = self._voice_record_seconds()
+        wav_path: str | None = None
+        wav_size: int | None = None
+        try:
+            wav_bytes = await self.hass.async_add_executor_job(
+                place_voice_call, ring.sip_user, ring.sip_host, record_seconds
+            )
+            recordings_dir = (
+                Path(self.hass.config.config_dir) / VOICE_RECORDINGS_DIR
+            )
+            target = recordings_dir / f"voice_{ring.call_id}.wav"
+
+            def _persist() -> None:
+                recordings_dir.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(wav_bytes)
+
+            await self.hass.async_add_executor_job(_persist)
+            wav_path = str(target)
+            wav_size = len(wav_bytes)
+            LOG.info("voice mode: recorded %s (%d bytes)", wav_path, wav_size)
+        except Exception as err:  # noqa: BLE001
+            LOG.warning("voice mode SIP call failed: %s", err)
+
+        # Always open the door, even if the audio capture failed — the user's
+        # intent for voice mode is "record and let in".
+        self.hass.bus.async_fire(
+            EVENT_VOICE_RECORDED,
+            {
+                "entry_id": self.entry.entry_id,
+                "call_id": ring.call_id,
+                "wav_path": wav_path,
+                "wav_bytes": wav_size,
+                "record_seconds": record_seconds,
+                "door_number": ring.door_number,
+            },
+        )
+
+        try:
+            await self.async_open_door(ring=ring)
+        except HomeAssistantError as err:
+            LOG.warning("voice mode: door open failed: %s", err)
 
     async def _on_creds_update(self, creds: dict) -> None:
         """firebase-messaging callback when FCM credentials rotate."""

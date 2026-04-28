@@ -23,8 +23,11 @@ from .const import (
     CONF_INDICATIF,
     CONF_PHONE,
     CONF_RING_PULSE_SECONDS,
+    CONF_VOICE_MODE_ENABLED,
+    CONF_VOICE_RECORD_SECONDS,
     DEFAULT_INDICATIF,
     DEFAULT_RING_PULSE_SECONDS,
+    DEFAULT_VOICE_RECORD_SECONDS,
     DOMAIN,
     STORAGE_KEY_FMT,
     STORAGE_VERSION,
@@ -241,14 +244,14 @@ class IntratoneConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def async_get_options_flow(
         config_entry: config_entries.ConfigEntry,
     ) -> "IntratoneOptionsFlow":
-        return IntratoneOptionsFlow(config_entry)
+        # Modern HA (2024.12+) sets `config_entry` on the OptionsFlow
+        # instance automatically; assigning it in __init__ raises a
+        # deprecation error on recent versions.
+        return IntratoneOptionsFlow()
 
 
 class IntratoneOptionsFlow(config_entries.OptionsFlow):
     """Allow the user to tweak auto-open default and ring pulse duration."""
-
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self.config_entry = config_entry
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -269,6 +272,16 @@ class IntratoneOptionsFlow(config_entries.OptionsFlow):
                         CONF_RING_PULSE_SECONDS, DEFAULT_RING_PULSE_SECONDS
                     ),
                 ): vol.All(int, vol.Range(min=1, max=120)),
+                vol.Required(
+                    CONF_VOICE_MODE_ENABLED,
+                    default=opts.get(CONF_VOICE_MODE_ENABLED, False),
+                ): bool,
+                vol.Required(
+                    CONF_VOICE_RECORD_SECONDS,
+                    default=opts.get(
+                        CONF_VOICE_RECORD_SECONDS, DEFAULT_VOICE_RECORD_SECONDS
+                    ),
+                ): vol.All(int, vol.Range(min=1, max=15)),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

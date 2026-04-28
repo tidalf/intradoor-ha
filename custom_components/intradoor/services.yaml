@@ -8,7 +8,7 @@ open_door:
     entry_id:
       name: Account
       description: >-
-        Config entry ID. Optional when only one Intratone account is
+        Config entry ID. Optional when only one Intradoor account is
         configured.
       required: false
       example: 0123456789abcdef0123456789abcdef
@@ -20,5 +20,60 @@ open_door:
         Override the open-door code from the FCM push (default '*').
       required: false
       example: "*"
+      selector:
+        text:
+
+simulate_ring:
+  name: Simulate ring
+  description: >-
+    Inject a synthetic doorbell ring into the integration. Useful for
+    testing automations without going to the door. Fires the same
+    intradoor_ring event and pulses the binary_sensor as a real ring.
+  fields:
+    entry_id:
+      name: Account
+      description: >-
+        Config entry ID. Optional when only one Intradoor account is
+        configured.
+      required: false
+      example: 0123456789abcdef0123456789abcdef
+      selector:
+        text:
+    sip_user:
+      name: SIP user
+      description: Fake LOGIN_TO_CALL value for the simulated ring.
+      required: false
+      default: "SIM"
+      selector:
+        text:
+    sip_host:
+      name: SIP host
+      description: Fake SIP host (auto-open will fail to reach this — by design).
+      required: false
+      default: "0.0.0.0"
+      selector:
+        text:
+    codes:
+      name: Open codes
+      description: Comma-separated open-door codes attached to the simulated ring.
+      required: false
+      default: "*"
+      selector:
+        text:
+    nbcodes:
+      name: Number of codes
+      description: How many codes the door advertises (1 = single code).
+      required: false
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 10
+          mode: box
+    door_number:
+      name: Door number
+      description: NBPORTE attached to the simulated ring.
+      required: false
+      default: "0"
       selector:
         text:

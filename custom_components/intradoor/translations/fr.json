@@ -38,7 +38,13 @@
         "title": "Options Intratone",
         "data": {
           "auto_open_default": "Ouverture automatique par défaut",
-          "ring_pulse_seconds": "Durée d'impulsion du capteur de sonnerie (s)"
+          "ring_pulse_seconds": "Durée d'impulsion du capteur de sonnerie (s)",
+          "voice_mode_enabled": "Mode vocal (bip + enregistrement avant ouverture)",
+          "voice_record_seconds": "Durée de l'enregistrement vocal (s)"
+        },
+        "data_description": {
+          "voice_mode_enabled": "Si activé, chaque sonnerie déclenche un appel SIP audio : un bip est joué au visiteur, sa réponse est enregistrée en WAV (sauvegardé dans config/intradoor/voice/), puis la porte s'ouvre. Prend le pas sur l'ouverture automatique pour ce ring.",
+          "voice_record_seconds": "Combien de temps enregistrer la réponse du visiteur avant de raccrocher et d'ouvrir la porte."
         }
       }
     }
@@ -73,6 +79,21 @@
           "name": "Code d'ouverture",
           "description": "Code d'ouverture (par défaut '*')."
         }
+      }
+    },
+    "simulate_ring": {
+      "name": "Simuler une sonnerie",
+      "description": "Injecte une fausse sonnerie (pour tester les automations).",
+      "fields": {
+        "entry_id": {
+          "name": "Compte",
+          "description": "ID du config entry. Optionnel s'il n'y a qu'un seul compte Intratone."
+        },
+        "sip_user": { "name": "SIP user", "description": "Fausse valeur LOGIN_TO_CALL." },
+        "sip_host": { "name": "SIP host", "description": "Faux SIP host (l'auto-open va échouer dessus, c'est attendu)." },
+        "codes": { "name": "Codes d'ouverture", "description": "Codes séparés par virgule." },
+        "nbcodes": { "name": "Nombre de codes", "description": "Combien de codes la porte annonce." },
+        "door_number": { "name": "Numéro de porte", "description": "NBPORTE attaché à la sonnerie simulée." }
       }
     }
   }

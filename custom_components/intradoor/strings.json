@@ -38,7 +38,13 @@
         "title": "Intratone options",
         "data": {
           "auto_open_default": "Auto-open by default",
-          "ring_pulse_seconds": "Ringing sensor pulse (seconds)"
+          "ring_pulse_seconds": "Ringing sensor pulse (seconds)",
+          "voice_mode_enabled": "Voice mode (beep + record before opening)",
+          "voice_record_seconds": "Voice recording length (seconds)"
+        },
+        "data_description": {
+          "voice_mode_enabled": "When on, every ring triggers a SIP voice call: a short beep is played to the visitor, the next few seconds of their reply are recorded as a WAV (saved under config/intradoor/voice/), then the door is opened. Overrides auto-open for that ring.",
+          "voice_record_seconds": "How long to record the visitor's reply before hanging up and opening the door."
         }
       }
     }
@@ -73,6 +79,21 @@
           "name": "Open code",
           "description": "Override the open-door code (default '*')."
         }
+      }
+    },
+    "simulate_ring": {
+      "name": "Simulate ring",
+      "description": "Inject a synthetic doorbell ring (for testing automations).",
+      "fields": {
+        "entry_id": {
+          "name": "Account",
+          "description": "Config entry ID. Optional when only one Intratone account is configured."
+        },
+        "sip_user": { "name": "SIP user", "description": "Fake LOGIN_TO_CALL value." },
+        "sip_host": { "name": "SIP host", "description": "Fake SIP host (auto-open will fail to reach this)." },
+        "codes": { "name": "Open codes", "description": "Comma-separated open-door codes." },
+        "nbcodes": { "name": "Number of codes", "description": "How many codes the door advertises." },
+        "door_number": { "name": "Door number", "description": "NBPORTE attached to the simulated ring." }
       }
     }
   }

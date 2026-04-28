@@ -8,7 +8,11 @@
   "config_flow": true,
   "iot_class": "cloud_push",
   "integration_type": "device",
-  "requirements": ["firebase-messaging>=0.4.0"],
+  "requirements": [
+    "firebase-messaging>=0.4.0",
+    "pyVoIP>=1.6.8",
+    "audioop-lts>=0.2.0;python_version>='3.13'"
+  ],
   "dependencies": [],
   "loggers": ["intradoor", "firebase_messaging"]
 }

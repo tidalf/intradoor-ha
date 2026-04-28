@@ -92,6 +92,7 @@ class IncomingRing:
 
 RingHandler = Callable[[IncomingRing], Awaitable[None]]
 CredsCallback = Callable[[dict], Awaitable[None]]
+StateCallback = Callable[[bool], Awaitable[None]]
 
 
 async def get_fcm_token(credentials: dict | None = None) -> tuple[str, dict]:
@@ -125,6 +126,7 @@ async def listen_forever(
     credentials: dict | None = None,
     credentials_updated: CredsCallback | None = None,
     stop_event: asyncio.Event | None = None,
+    on_state_change: StateCallback | None = None,
 ) -> None:
     """Open the FCM channel and dispatch each ring to `on_ring`.
 
@@ -137,6 +139,10 @@ async def listen_forever(
             register flow can use it to persist to disk.
         stop_event: when set, the listener cleanly shuts down. If None,
             the listener runs until cancelled.
+        on_state_change: optional async callback fired with True after the
+            FCM client successfully starts and False when it stops or
+            crashes. Used by the HA coordinator to drive a connectivity
+            sensor.
     """
     loop = asyncio.get_running_loop()
 
@@ -173,11 +179,21 @@ async def listen_forever(
     fcm_token = await client.checkin_or_register()
     LOG.info("FCM token acquired (%d chars)", len(fcm_token))
     await client.start()
+    if on_state_change is not None:
+        try:
+            await on_state_change(True)
+        except Exception:  # noqa: BLE001
+            LOG.debug("on_state_change(True) raised", exc_info=True)
     try:
         if stop_event is None:
             stop_event = asyncio.Event()
         await stop_event.wait()
     finally:
+        if on_state_change is not None:
+            try:
+                await on_state_change(False)
+            except Exception:  # noqa: BLE001
+                LOG.debug("on_state_change(False) raised", exc_info=True)
         try:
             await client.stop()
         except Exception:  # noqa: BLE001
